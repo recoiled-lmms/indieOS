@@ -1,0 +1,109 @@
+name: Build indieOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      allow_no_switch2:
+        description: "Build even if the kernel lacks the Switch 2 USB driver"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "auto/**"
+      - "config/**"
+      - "build.sh"
+      - ".github/workflows/build.yml"
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "auto/**"
+      - "config/**"
+      - "scripts/**"
+      - "build.sh"
+      - "test-qemu.sh"
+      - ".github/workflows/build.yml"
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check shell scripts
+        run: |
+          shellcheck -S warning build.sh test-qemu.sh auto/* config/hooks/normal/* \
+            config/includes.chroot/usr/local/sbin/* \
+            config/includes.chroot/usr/local/bin/indieos-gamemode-session \
+            config/includes.chroot/usr/local/bin/indieos-itch-watchdog
+      - name: Check Python and Openbox XML
+        run: |
+          python3 - <<'PY'
+          import ast, xml.dom.minidom
+          for f in ["config/includes.chroot/usr/local/bin/indieos-overlay",
+                    "scripts/generate_assets.py"]:
+              ast.parse(open(f).read(), f)
+          xml.dom.minidom.parse("config/includes.chroot/etc/indieos/openbox/rc.xml")
+          PY
+
+  build:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: write   # for publishing a release on v* tags
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h .
+
+      # Ubuntu's own live-build is an old fork that cannot build this config,
+      # so live-build and debootstrap are installed inside a Debian container.
+      - name: Build ISO
+        env:
+          INDIEOS_ALLOW_NO_SWITCH2: ${{ inputs.allow_no_switch2 && '1' || '' }}
+        run: bash build.sh --docker
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Upload ISO
+        uses: actions/upload-artifact@v7
+        with:
+          name: indieos-iso
+          path: |
+            *.iso
+            *.sha256
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
+
+      # Release assets are limited to 2 GiB each, so large ISOs are split.
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir release && cp ./*.sha256 release/
+          for iso in ./*.iso; do
+            if [ "$(stat -c %s "$iso")" -gt 2000000000 ]; then
+              split -b 1900M "$iso" "release/$(basename "$iso").part-"
+            else
+              cp "$iso" release/
+            fi
+          done
+          gh release create "$GITHUB_REF_NAME" release/* --title "indieOS $GITHUB_REF_NAME" \
+            --notes "If the ISO is split: cat *.iso.part-* > indieos-amd64.hybrid.iso, then run sha256sum -c *.sha256"
