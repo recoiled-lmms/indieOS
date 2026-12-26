@@ -20,8 +20,11 @@ case "$mode" in
         apt-get install -y live-build debootstrap
         mkdir /build && cd /src
         cp -a auto config scripts build.sh /build/
-        cd /build && ./build.sh --native
-        cp -v ./*.iso ./*.sha256 build.log /src/'
+        cd /build
+        # Save the log even when the build fails.
+        trap "cp -v /build/build.log /src/ || true" EXIT
+        ./build.sh --native
+        cp -v ./*.iso ./*.sha256 /src/'
     ;;
   --native)
     [ "$(id -u)" -eq 0 ] || { echo "Run native builds with sudo." >&2; exit 1; }
