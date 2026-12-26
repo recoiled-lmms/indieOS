@@ -5,7 +5,7 @@ for c in openbox lightdm wine winetricks lutris gamemoded mangohud vulkaninfo ca
   command -v "$c" >/dev/null 2>&1 || [ -x "/usr/games/$c" ] || [ -x "/usr/sbin/$c" ] || { echo "MISSING: $c" >&2; exit 1; }
 done
 for f in /etc/indieos/openbox/rc.xml /usr/share/xsessions/indieos-gamemode.desktop \
-         /usr/share/icons/breeze_cursors/cursor.theme /etc/skel/.itch/state.json; do
+         /usr/share/icons/breeze_cursors/cursors /etc/indieos/cursor.theme /etc/skel/.itch/state.json; do
   [ -e "$f" ] || { echo "MISSING: $f" >&2; exit 1; }
 done
 echo "indieOS chroot verification passed: kernel $(ls /lib/modules | sort -V | tail -n1)"

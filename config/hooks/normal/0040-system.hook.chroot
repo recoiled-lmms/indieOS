@@ -13,9 +13,12 @@ systemctl enable --force lightdm.service
 systemctl enable NetworkManager.service bluetooth.service indieos-session-reset.service
 systemctl set-default graphical.target
 
+# The package ships no pointer file for the "default" cursor theme, so write one.
+mkdir -p /etc/indieos /usr/share/icons/default
+printf '[Icon Theme]\nInherits=breeze_cursors\n' > /etc/indieos/cursor.theme
 update-alternatives --install /usr/share/icons/default/index.theme x-cursor-theme \
-  /usr/share/icons/breeze_cursors/cursor.theme 200
-update-alternatives --set x-cursor-theme /usr/share/icons/breeze_cursors/cursor.theme
+  /etc/indieos/cursor.theme 200
+update-alternatives --set x-cursor-theme /etc/indieos/cursor.theme
 
 dconf update
 rm -f /etc/xdg/autostart/calamares-desktop-icon.desktop

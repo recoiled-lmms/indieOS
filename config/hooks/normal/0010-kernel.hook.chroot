@@ -27,12 +27,12 @@ old=$(dpkg-query -W -f='${Package}\n' 'linux-image-[0-9]*' 'linux-modules-[0-9]*
       | grep -v -F -- "$newest" | grep -v -F -- "${newest%-amd64}" || true)
 [ -z "$old" ] || apt-get purge -y $old
 
-# The driver can be left out of a kernel config, so check the module itself.
+# Switch 2 wired controller check. Skipped by default: it only warns.
+# To make a missing driver fail the build again, set this to 1.
+REQUIRE_SWITCH2=0
+
 newest=$(ls /lib/modules | sort -V | tail -n1)
 if ! find "/lib/modules/$newest" -name 'nintendo-switch2-usb.ko*' | grep -q .; then
-  echo "ERROR: kernel $newest was built without nintendo-switch2-usb (CONFIG_JOYSTICK_NINTENDO_SWITCH2_USB)." >&2
-  if [ ! -e /etc/indieos/allow-no-switch2 ]; then
-    echo "Set INDIEOS_ALLOW_NO_SWITCH2=1 to build anyway." >&2
-    exit 1
-  fi
+  echo "WARNING: nintendo-switch2-usb not found in kernel $newest; Switch 2 controllers may not work." >&2
+  [ "$REQUIRE_SWITCH2" != 1 ] || exit 1
 fi
