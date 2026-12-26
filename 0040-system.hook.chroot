@@ -1,0 +1,25 @@
+#!/bin/sh
+# Permissions, login, theming.
+set -e
+chmod 755 /usr/local/bin/indieos-* /usr/local/sbin/indieos-* /etc/skel/Desktop/*.desktop
+chmod 440 /etc/sudoers.d/indieos
+chown -R root:root /etc/sudoers.d /etc/skel
+visudo -cf /etc/sudoers.d/indieos
+
+for g in autologin input video netdev bluetooth; do getent group "$g" >/dev/null || groupadd -r "$g"; done
+
+echo /usr/sbin/lightdm > /etc/X11/default-display-manager
+systemctl enable --force lightdm.service
+systemctl enable NetworkManager.service bluetooth.service indieos-session-reset.service
+systemctl set-default graphical.target
+
+# The package ships no pointer file for the "default" cursor theme, so write one.
+mkdir -p /etc/indieos /usr/share/icons/default
+printf '[Icon Theme]\nInherits=breeze_cursors\n' > /etc/indieos/cursor.theme
+update-alternatives --install /usr/share/icons/default/index.theme x-cursor-theme \
+  /etc/indieos/cursor.theme 200
+update-alternatives --set x-cursor-theme /etc/indieos/cursor.theme
+
+dconf update
+rm -f /etc/xdg/autostart/calamares-desktop-icon.desktop
+gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true

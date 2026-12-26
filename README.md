@@ -85,8 +85,15 @@ the itch app, so it needs a network connection.
 |---|---|
 | `INDIEOS_DIST` | Debian suite to build (default `sid`; others are untested) |
 | `INDIEOS_MIRROR` | Debian mirror URL |
+<<<<<<< HEAD
 
 With native builds, pass variables after `sudo`.
+=======
+| `INDIEOS_ALLOW_NO_SWITCH2=1` | Build even if the kernel lacks the Switch 2 USB driver |
+
+With native builds, pass variables after `sudo`:
+`sudo INDIEOS_ALLOW_NO_SWITCH2=1 bash build.sh --native`
+>>>>>>> 1be7b7e1c192145d2f925c441f726ea19c2eb599
 
 ### Test in a virtual machine
 
@@ -202,10 +209,17 @@ test Secure Boot.
 - **Build failed:** download the `build-log` artifact (or open `build.log`) and
   search for `ERROR` or `E:`. Debian sid changes daily, so upstream package
   problems can break a build.
+<<<<<<< HEAD
 - **Switch 2 Pro Controller:** not guaranteed. The build only warns if the
   kernel lacks the `nintendo-switch2-usb` driver. To require it again, set
   `REQUIRE_SWITCH2=1` in `config/hooks/normal/0010-kernel.hook.chroot`.
   Bluetooth is not supported by Linux 7.4.
+=======
+- **`built without nintendo-switch2-usb`:** Debian's kernel lacks the driver.
+  Set `INDIEOS_ALLOW_NO_SWITCH2=1`, or tick the box when running the workflow.
+- **Switch 2 Pro Controller:** Linux 7.4 supports it over USB only, not
+  Bluetooth.
+>>>>>>> 1be7b7e1c192145d2f925c441f726ea19c2eb599
 - **itch logs:** `~/.cache/indieos-itch.log`.
 - **Not a security boundary:** text consoles still work and the live user has
   passwordless sudo.
