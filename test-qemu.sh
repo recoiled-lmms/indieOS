@@ -11,6 +11,7 @@ done
 [ -n "$iso" ] || iso=$(ls -t ./*.iso 2>/dev/null | head -n1 || true)
 [ -f "$iso" ] || { echo "No ISO found. Run ./build.sh or pass a path." >&2; exit 1; }
 
+# shellcheck disable=SC2054
 args=(-m 4096 -smp 4 -device virtio-vga -display gtk
       -nic user,model=virtio-net-pci
       -audiodev pa,id=snd -device intel-hda -device hda-duplex,audiodev=snd
@@ -22,6 +23,7 @@ if [ "$bios" = 0 ]; then
 fi
 if [ "$disk" = 1 ]; then
   [ -f indieos-test.qcow2 ] || qemu-img create -f qcow2 indieos-test.qcow2 40G
+  # shellcheck disable=SC2054
   args+=(-drive file=indieos-test.qcow2,if=virtio -boot d)
 fi
 exec qemu-system-x86_64 "${args[@]}"
