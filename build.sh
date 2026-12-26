@@ -34,7 +34,7 @@ case "$mode" in
     lb clean --purge
     lb config
     lb build
-    for iso in ./*.iso; do sha256sum "$iso" > "$iso.sha256"; done
+    for iso in *.iso; do sha256sum "$iso" > "$iso.sha256"; done
     ;;
   *) echo "usage: $0 [--docker|--native]" >&2; exit 2 ;;
 esac
