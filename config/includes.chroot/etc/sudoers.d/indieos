@@ -1,0 +1,1 @@
+%autologin ALL=(root) NOPASSWD: /usr/local/sbin/indieos-session-switch game, /usr/local/sbin/indieos-session-switch desktop

@@ -1,0 +1,43 @@
+#!/bin/bash
+# Keep itch running, visible and fullscreen.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/indieos-watchdog.lock"
+flock -n 9 || exit 0
+
+LOG="${XDG_CACHE_HOME:-$HOME/.cache}/indieos-itch.log"
+mkdir -p "$(dirname "$LOG")"
+
+running() { pgrep -u "$(id -u)" -f '/\.itch/app-[^/]*/itch( |$)' >/dev/null; }
+
+launch() {
+  local setup="$HOME/.itch/itch-setup"
+  [ -x "$setup" ] || setup=/opt/itch-setup/itch-setup
+  # 9>&- so the app does not inherit (and keep) the watchdog lock.
+  "$setup" --prefer-launch --appname itch >>"$LOG" 2>&1 9>&- &
+}
+
+hidden=0
+while true; do
+  if ! running; then
+    launch
+    # Give it time to appear before deciding it failed.
+    for _ in $(seq 1 30); do sleep 1; running && break; done
+    hidden=0
+  else
+    wins=$(xdotool search --onlyvisible --class '^itch$' 2>/dev/null)
+    if [ -z "$wins" ]; then
+      # Closed to tray: a second launch asks the running app to show itself.
+      hidden=$((hidden + 1))
+      if [ "$hidden" -ge 3 ]; then launch; hidden=0; fi
+    else
+      hidden=0
+      for w in $wins; do
+        # Re-assert fullscreen on real windows only, not tooltips or menus.
+        if xprop -id "$w" _NET_WM_WINDOW_TYPE 2>/dev/null | grep -q _NORMAL &&
+           ! xprop -id "$w" _NET_WM_STATE 2>/dev/null | grep -q _FULLSCREEN; then
+          wmctrl -i -r "$(printf '0x%08x' "$w")" -b add,fullscreen
+        fi
+      done
+    fi
+  fi
+  sleep 2
+done

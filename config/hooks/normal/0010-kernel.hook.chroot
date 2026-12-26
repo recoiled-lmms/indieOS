@@ -1,0 +1,38 @@
+#!/bin/sh
+# Ensure Linux >= 7.4 (first release with the Nintendo Switch 2 controller driver).
+set -e
+export DEBIAN_FRONTEND=noninteractive
+MIN=7.4
+apt-get update
+
+candidate() { apt-cache policy linux-image-amd64 | awk '/Candidate:/ {print $2}'; }
+
+if dpkg --compare-versions "$(candidate)" ge "$MIN"; then
+  apt-get install -y linux-image-amd64
+else
+  MIRROR=$(awk '/^deb /{print $2; exit}' /etc/apt/sources.list 2>/dev/null || true)
+  : "${MIRROR:=http://deb.debian.org/debian}"
+  echo "deb $MIRROR experimental main contrib non-free non-free-firmware" \
+    > /etc/apt/sources.list.d/experimental.list
+  apt-get update
+  apt-get install -y -t experimental linux-image-amd64
+fi
+
+got=$(dpkg-query -W -f='${Version}' linux-image-amd64)
+dpkg --compare-versions "$got" ge "$MIN" || { echo "ERROR: kernel $got is older than $MIN" >&2; exit 1; }
+
+# Remove older kernels so the ISO can only boot the new one.
+newest=$(ls /lib/modules | sort -V | tail -n1)
+old=$(dpkg-query -W -f='${Package}\n' 'linux-image-[0-9]*' 'linux-modules-[0-9]*' 2>/dev/null \
+      | grep -v -F -- "$newest" | grep -v -F -- "${newest%-amd64}" || true)
+[ -z "$old" ] || apt-get purge -y $old
+
+# The driver can be left out of a kernel config, so check the module itself.
+newest=$(ls /lib/modules | sort -V | tail -n1)
+if ! find "/lib/modules/$newest" -name 'nintendo-switch2-usb.ko*' | grep -q .; then
+  echo "ERROR: kernel $newest was built without nintendo-switch2-usb (CONFIG_JOYSTICK_NINTENDO_SWITCH2_USB)." >&2
+  if [ ! -e /etc/indieos/allow-no-switch2 ]; then
+    echo "Set INDIEOS_ALLOW_NO_SWITCH2=1 to build anyway." >&2
+    exit 1
+  fi
+fi

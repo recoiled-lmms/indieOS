@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install indieOS
+Comment=Install indieOS to an internal drive
+Exec=sudo -E calamares
+Icon=indieos
+Terminal=false
+Categories=System;

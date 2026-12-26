@@ -1,0 +1,34 @@
+#!/bin/sh
+# Usage: indieos-session-switch game|desktop [--boot]
+# Writes /etc/lightdm/lightdm.conf (it overrides lightdm.conf.d, including
+# anything Calamares wrote) and restarts LightDM so autologin runs again.
+set -e
+CONF="${INDIEOS_LIGHTDM_DIR:-/etc/lightdm}/lightdm.conf"
+case "$1" in
+  game) session=indieos-gamemode ;;
+  desktop) session=cinnamon ;;
+  *) echo "usage: $0 game|desktop [--boot]" >&2; exit 2 ;;
+esac
+
+user=$(sed -n 's/^autologin-user=//p' "$CONF" 2>/dev/null | tail -n1)
+if [ "$2" != "--boot" ]; then
+  user="${SUDO_USER:-$user}"
+elif [ -z "$user" ] && [ -d /run/live ]; then
+  user=gamer
+fi
+# At boot, respect an installed system where autologin was turned off.
+[ -n "$user" ] || exit 0
+case "$user" in *[!a-z0-9_-]*) echo "bad user name" >&2; exit 1 ;; esac
+
+cat > "$CONF" <<CONF_END
+[Seat:*]
+autologin-user=$user
+autologin-user-timeout=0
+autologin-session=$session
+user-session=$session
+CONF_END
+
+if [ "$2" != "--boot" ]; then
+  # Run outside this session, which is about to be torn down.
+  systemd-run --no-block --collect systemctl restart lightdm.service
+fi

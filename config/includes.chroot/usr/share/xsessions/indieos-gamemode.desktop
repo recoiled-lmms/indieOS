@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=indieOS Game Mode
+Comment=itch.io, fullscreen
+Exec=/usr/local/bin/indieos-gamemode-session
+TryExec=/usr/local/bin/indieos-gamemode-session
+Type=Application
+DesktopNames=indieOS

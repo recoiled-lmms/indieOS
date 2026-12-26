@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=indieOS
+Description=indieOS logo and spinner
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/indieos
+ScriptFile=/usr/share/plymouth/themes/indieos/indieos.script

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Game Mode: Openbox + itch + overlay.
+export XCURSOR_THEME=breeze_cursors XCURSOR_SIZE=24
+export XDG_CURRENT_DESKTOP=indieOS
+
+printf 'Xcursor.theme: breeze_cursors\nXcursor.size: 24\n' | xrdb -merge
+xsetroot -cursor_name left_ptr -solid '#000000'
+xset s off -dpms
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XCURSOR_THEME 2>/dev/null
+systemctl --user start pipewire.service pipewire-pulse.service wireplumber.service 2>/dev/null
+
+openbox --config-file /etc/indieos/openbox/rc.xml &
+WM=$!
+lxpolkit &
+# A tap of Super sends Ctrl+Alt+M; Openbox cannot bind a lone modifier reliably.
+xcape -e 'Super_L=Control_L|Alt_L|m;Super_R=Control_L|Alt_L|m'
+indieos-overlay --daemon &
+indieos-itch-watchdog &
+
+# The session lasts as long as the window manager; restart it if it crashes.
+while :; do
+  wait "$WM"
+  sleep 1
+  openbox --config-file /etc/indieos/openbox/rc.xml &
+  WM=$!
+done

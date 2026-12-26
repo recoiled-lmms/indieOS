@@ -1,0 +1,24 @@
+#!/bin/sh
+# Install the official, unmodified itch app using itch.io's own installer.
+# The app goes into /etc/skel so each new user owns a copy it can self-update.
+set -e
+BROTH=https://broth.itch.zone
+tmp=$(mktemp -d)
+curl -fL --retry 5 -o "$tmp/setup.zip" "$BROTH/itch-setup/linux-amd64/LATEST/archive/default"
+mkdir -p /opt/itch-setup
+unzip -o "$tmp/setup.zip" -d /opt/itch-setup
+chmod 755 /opt/itch-setup/itch-setup
+rm -rf "$tmp"
+
+# --silent installs and then tries to start the app, which cannot work here
+# (no display), so judge success by the files on disk.
+HOME=/etc/skel timeout 900 /opt/itch-setup/itch-setup --silent --appname itch || true
+pkill -f /etc/skel/.itch 2>/dev/null || true
+
+app=$(find /etc/skel/.itch -maxdepth 2 -type f -name itch -path '*/app-*' | head -n1)
+[ -n "$app" ] && [ -f /etc/skel/.itch/state.json ] || { echo "ERROR: itch did not install" >&2; exit 1; }
+
+# Shortcuts written during the build point into /etc/skel; our launcher replaces them.
+rm -f /etc/skel/.local/share/applications/io.itch.itch.desktop /etc/skel/.config/autostart/*itch* 2>/dev/null || true
+for f in $(grep -rlI /etc/skel/.itch --include=itch --include='*.desktop' -e '/etc/skel' 2>/dev/null || true); do rm -f "$f"; done
+rm -rf /etc/skel/.config/itch/logs 2>/dev/null || true

@@ -1,0 +1,12 @@
+[Unit]
+Description=Boot into indieOS Game Mode by default
+After=live-config.service
+Before=lightdm.service display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/indieos-session-switch game --boot
+
+[Install]
+WantedBy=graphical.target

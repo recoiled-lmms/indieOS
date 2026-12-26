@@ -1,0 +1,37 @@
+#!/bin/sh
+set -e
+DIST="${INDIEOS_DIST:-sid}"
+MIRROR="${INDIEOS_MIRROR:-http://deb.debian.org/debian}"
+
+lb config noauto \
+  --mode debian \
+  --distribution "$DIST" \
+  --architectures amd64 \
+  --archive-areas "main contrib non-free non-free-firmware" \
+  --mirror-bootstrap "$MIRROR" \
+  --mirror-chroot "$MIRROR" \
+  --mirror-binary "$MIRROR" \
+  --security false --updates false --backports false \
+  --binary-images iso-hybrid \
+  --bootloaders "grub-pc,grub-efi" \
+  --debian-installer none \
+  --apt-recommends true \
+  --firmware-chroot true \
+  --iso-application "indieOS" \
+  --iso-volume "INDIEOS" \
+  --image-name "indieos" \
+  --bootappend-live "boot=live components quiet splash username=gamer hostname=indieos live-config.nocomponents=lightdm" \
+  "$@"
+
+# Brand the live-medium GRUB menu, starting from live-build's own templates.
+for bl in grub-pc grub-efi; do
+  src="/usr/share/live/build/bootloaders/$bl"
+  [ -d "$src" ] || continue
+  rm -rf "config/bootloaders/$bl"
+  mkdir -p config/bootloaders
+  cp -a "$src" "config/bootloaders/$bl"
+  if [ -e "config/bootloaders/$bl/splash.svg" ] || [ -e "config/bootloaders/$bl/splash.svg.in" ] || [ -e "config/bootloaders/$bl/splash.png" ]; then
+    rm -f "config/bootloaders/$bl"/splash.*
+    cp config/includes.chroot/usr/share/grub/themes/indieos/background.png "config/bootloaders/$bl/splash.png"
+  fi
+done

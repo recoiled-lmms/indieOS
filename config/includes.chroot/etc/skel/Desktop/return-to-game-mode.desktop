@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Return to Game Mode
+Comment=Go back to the fullscreen itch.io session
+Exec=sudo -n /usr/local/sbin/indieos-session-switch game
+Icon=indieos-game-mode
+Terminal=false
+Categories=Game;System;
+OnlyShowIn=X-Cinnamon;

@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""indieOS quick menu. Keyboard, mouse and controller.
+
+  indieos-overlay --daemon   start hidden (session startup)
+  indieos-overlay --toggle   show or hide the running instance
+"""
+import select
+import subprocess
+import sys
+import threading
+import time
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+try:
+    import evdev
+    from evdev import ecodes as e
+except ImportError:  # menu still works with keyboard and mouse
+    evdev = None
+
+CSS = b"""
+window { background: #14121f; border: 2px solid #3a3557; }
+label { color: #f2f0fa; font-size: 17px; }
+.title { font-size: 26px; font-weight: bold; }
+.hint, .status { color: #a9a4c2; font-size: 13px; }
+button { background: none; border: none; box-shadow: none; border-radius: 8px;
+         padding: 11px 16px; border-left: 4px solid transparent; }
+button:hover { background: #262238; }
+button:focus { background: #2e2945; border-left: 4px solid #ffb238; }
+scale trough { min-height: 8px; background: #3a3557; }
+scale highlight { background: #ffb238; }
+entry { background: #262238; color: #f2f0fa; }
+"""
+
+
+def run(*cmd, timeout=20):
+    """Run a command; return (ok, output)."""
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode == 0, (p.stdout if p.returncode == 0 else p.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return False, str(err)
+
+
+def spawn(*cmd):
+    try:
+        subprocess.Popen(cmd, start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def background(work, done):
+    threading.Thread(target=lambda: GLib.idle_add(done, work()), daemon=True).start()
+
+
+def split_nmcli(line):
+    """Split one `nmcli -t` line, honouring backslash escapes."""
+    out, cur, esc = [], "", False
+    for ch in line:
+        if esc:
+            cur, esc = cur + ch, False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return out + [cur]
+
+
+class Menu(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="indieOS menu")
+        self.set_wmclass("indieos-overlay", "Indieos-overlay")
+        self.set_decorated(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_position(Gtk.WindowPosition.CENTER_ALWAYS)
+        self.set_size_request(460, -1)
+        self.set_resizable(False)
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.box.set_border_width(22)
+        self.add(self.box)
+        self.page = "main"
+        self.previous = None   # window that had focus before the menu
+        self.pads = {}
+        self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", lambda *_: self.dismiss() or True)
+
+    # ---- building blocks ----
+    def clear(self, title, page):
+        for child in self.box.get_children():
+            self.box.remove(child)
+        self.page = page
+        self.label(title, "title")
+
+    def label(self, text, style=None):
+        lab = Gtk.Label(label=text, xalign=0)
+        lab.set_line_wrap(True)
+        lab.set_max_width_chars(40)
+        if style:
+            lab.get_style_context().add_class(style)
+        self.box.pack_start(lab, False, False, 4)
+        return lab
+
+    def button(self, text, action, icon=None):
+        btn = Gtk.Button()
+        row = Gtk.Box(spacing=10)
+        if icon:
+            row.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+        row.pack_start(Gtk.Label(label=text, xalign=0), False, False, 0)
+        btn.add(row)
+        btn.connect("clicked", lambda *_: action())
+        self.box.pack_start(btn, False, False, 0)
+        return btn
+
+    def slider(self, text, value, apply):
+        self.label(text)
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        scale.set_value(value)
+        scale.set_value_pos(Gtk.PositionType.RIGHT)
+        scale.set_digits(0)
+        scale.connect("value-changed", lambda s: apply(int(s.get_value())))
+        self.box.pack_start(scale, False, False, 4)
+        return scale
+
+    def finish(self):
+        self.status = self.label("", "status")
+        self.label("Arrows or D-pad to move, Enter or A to choose, Esc or B to go back.", "hint")
+        self.box.show_all()
+        self.resize(460, 10)
+        for child in self.box.get_children():
+            if isinstance(child, (Gtk.Button, Gtk.Scale)):
+                child.grab_focus()
+                break
+
+    # ---- pages ----
+    def main_page(self):
+        self.clear("indieOS", "main")
+        self.button("Resume", self.dismiss)
+        self.button("Wi-Fi", self.wifi_page)
+        self.button("Bluetooth", self.bluetooth)
+        self.button("Sound", self.sound_page)
+        self.button("Screen brightness", self.brightness_page)
+        self.button("Close current game", self.close_game)
+        self.button("Switch to Desktop Mode", self.desktop_mode, "indieos-desktop-mode")
+        self.button("Power", self.power_page)
+        self.finish()
+
+    def sound_page(self):
+        self.clear("Sound", "sound")
+        ok, vol = run("pamixer", "--get-volume")
+        self.slider("Volume", int(vol) if ok and vol.isdigit() else 50,
+                    lambda v: run("pamixer", "--set-volume", str(v)))
+        self.button("Mute or unmute", lambda: run("pamixer", "-t"))
+        self.button("Output devices", lambda: (self.dismiss(), spawn("pavucontrol")))
+        self.button("Back", self.main_page)
+        self.finish()
+
+    def brightness_page(self):
+        self.clear("Screen brightness", "brightness")
+        ok, out = run("brightnessctl", "-m", "-c", "backlight")
+        parts = out.split(",")
+        if ok and len(parts) > 3:
+            self.slider("Brightness", int(parts[3].rstrip("%")),
+                        lambda v: run("brightnessctl", "-c", "backlight", "set", f"{max(v, 5)}%"))
+        else:
+            self.label("This display has no software brightness control. "
+                       "Use the buttons on the monitor.")
+        self.button("Back", self.main_page)
+        self.finish()
+
+    def power_page(self):
+        self.clear("Power", "power")
+        self.button("Suspend", lambda: (self.dismiss(), spawn("systemctl", "suspend")))
+        self.button("Reboot", lambda: spawn("systemctl", "reboot"))
+        self.button("Shut down", lambda: spawn("systemctl", "poweroff"))
+        self.button("Back", self.main_page)
+        self.finish()
+
+    def wifi_page(self, rescan="auto"):
+        self.clear("Wi-Fi", "wifi")
+        self.button("Back", self.main_page)
+        self.button("Scan again", lambda: self.wifi_page("yes"))
+        self.button("Advanced network settings", self.nmtui)
+        self.finish()
+        self.status.set_text("Looking for networks…")
+
+        def scan():
+            return run("nmcli", "-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID",
+                       "device", "wifi", "list", "--rescan", rescan, timeout=30)
+
+        def show(result):
+            if self.page != "wifi":
+                return
+            ok, out = result
+            seen = {}
+            for line in out.splitlines() if ok else []:
+                f = split_nmcli(line)
+                if len(f) == 4 and f[3] and f[3] not in seen:
+                    seen[f[3]] = f
+            for used, signal, security, ssid in list(seen.values())[:7]:
+                mark = "Connected: " if used == "*" else ""
+                btn = self.button(f"{mark}{ssid}  ({signal}%)",
+                                  lambda s=ssid, sec=security: self.connect_wifi(s, sec))
+                btn.show_all()
+            self.box.reorder_child(self.status, -1)
+            self.status.set_text("" if seen else "No networks found. Check the adapter, then scan again.")
+
+        background(scan, show)
+
+    def nmtui(self):
+        self.dismiss()
+        spawn("gnome-terminal", "--full-screen", "--", "nmtui")
+
+    def connect_wifi(self, ssid, security, password=None):
+        self.status.set_text(f"Connecting to {ssid}…")
+        cmd = ["nmcli", "device", "wifi", "connect", ssid]
+        if password:
+            cmd += ["password", password]
+
+        def done(result):
+            ok, _ = result
+            if self.page not in ("wifi", "password"):
+                return
+            if ok:
+                self.wifi_page("no")
+            elif security and security != "--" and password is None:
+                self.password_page(ssid, security)
+            else:
+                self.status.set_text("Could not connect. Check the password and signal, then retry.")
+
+        background(lambda: run(*cmd, timeout=60), done)
+
+    def password_page(self, ssid, security):
+        self.clear(f"Password for {ssid}", "password")
+        entry = Gtk.Entry(visibility=False)
+        entry.connect("activate", lambda w: self.connect_wifi(ssid, security, w.get_text()))
+        self.box.pack_start(entry, False, False, 6)
+        self.label("Typing needs a keyboard.", "hint")
+        self.button("Connect", lambda: self.connect_wifi(ssid, security, entry.get_text()))
+        self.button("Back", self.wifi_page)
+        self.finish()
+        entry.grab_focus()
+
+    def bluetooth(self):
+        run("rfkill", "unblock", "bluetooth")
+        self.dismiss()
+        spawn("blueman-manager")
+
+    def close_game(self):
+        ok, name = run("xdotool", "getwindowclassname", str(self.previous))
+        if self.previous and ok and name.lower() != "itch":
+            run("wmctrl", "-i", "-c", hex(int(self.previous)))
+            self.dismiss()
+        else:
+            self.status.set_text("No game is in front. itch stays open.")
+
+    def desktop_mode(self):
+        ok, err = run("sudo", "-n", "/usr/local/sbin/indieos-session-switch", "desktop")
+        if not ok:
+            self.status.set_text(f"Could not switch: {err}")
+
+    # ---- show, hide, input ----
+    def toggle(self):
+        if self.get_visible():
+            self.dismiss()
+            return
+        ok, win = run("xdotool", "getactivewindow")
+        self.previous = win if ok else None
+        self.main_page()
+        self.show_all()
+        self.present_with_time(Gtk.get_current_event_time())
+        self.grab_pads(True)
+
+    def dismiss(self):
+        self.hide()
+        self.grab_pads(False)
+        if self.previous:
+            spawn("xdotool", "windowactivate", str(self.previous))
+
+    def back(self):
+        if self.page == "main":
+            self.dismiss()
+        elif self.page == "password":
+            self.wifi_page()
+        else:
+            self.main_page()
+
+    def move(self, step):
+        self.child_focus(Gtk.DirectionType.TAB_FORWARD if step > 0
+                         else Gtk.DirectionType.TAB_BACKWARD)
+
+    def adjust(self, step):
+        widget = self.get_focus()
+        if isinstance(widget, Gtk.Scale):
+            widget.set_value(widget.get_value() + 5 * step)
+
+    def activate_focus_widget(self):
+        widget = self.get_focus()
+        if isinstance(widget, Gtk.Button):
+            widget.clicked()
+        elif isinstance(widget, Gtk.Entry):
+            widget.activate()
+
+    def on_key(self, _win, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.back()
+        elif event.keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
+            self.move(1 if event.keyval == Gdk.KEY_Down else -1)
+        else:
+            return False
+        return True
+
+    def grab_pads(self, grab):
+        """While open, stop the game behind from also reading the controller."""
+        for dev in list(self.pads.values()):
+            try:
+                dev.grab() if grab else dev.ungrab()
+            except OSError:
+                pass
+
+    def on_pad(self, kind, code, value, vendor):
+        if kind == e.EV_KEY and value == 1:
+            # Nintendo pads put A on the right, everyone else puts it at the bottom.
+            accept, cancel = (e.BTN_EAST, e.BTN_SOUTH) if vendor == 0x057E else (e.BTN_SOUTH, e.BTN_EAST)
+            if code == e.BTN_MODE:
+                self.toggle()
+            elif not self.get_visible():
+                return
+            elif code == accept:
+                self.activate_focus_widget()
+            elif code == cancel:
+                self.back()
+            elif code in (e.BTN_DPAD_UP, e.BTN_DPAD_DOWN):
+                self.move(1 if code == e.BTN_DPAD_DOWN else -1)
+            elif code in (e.BTN_DPAD_LEFT, e.BTN_DPAD_RIGHT):
+                self.adjust(1 if code == e.BTN_DPAD_RIGHT else -1)
+        elif kind == e.EV_ABS and value and self.get_visible():
+            if code == e.ABS_HAT0Y:
+                self.move(value)
+            elif code == e.ABS_HAT0X:
+                self.adjust(value)
+
+
+def watch_controllers(menu):
+    """Background thread: find gamepads (with hotplug) and forward events."""
+    last_scan = 0.0
+    while True:
+        if time.monotonic() - last_scan > 2:
+            last_scan = time.monotonic()
+            known = {d.path for d in menu.pads.values()}
+            for path in evdev.list_devices():
+                if path in known:
+                    continue
+                try:
+                    dev = evdev.InputDevice(path)
+                    if e.BTN_SOUTH in dev.capabilities().get(e.EV_KEY, []):
+                        menu.pads[dev.fd] = dev
+                    else:
+                        dev.close()
+                except OSError:
+                    pass
+        if not menu.pads:
+            time.sleep(1)
+            continue
+        try:
+            ready, _, _ = select.select(list(menu.pads), [], [], 1)
+            for fd in ready:
+                dev = menu.pads[fd]
+                try:
+                    for ev in dev.read():
+                        GLib.idle_add(menu.on_pad, ev.type, ev.code, ev.value, dev.info.vendor)
+                except OSError:  # unplugged
+                    menu.pads.pop(fd, None)
+        except (OSError, ValueError):
+            menu.pads.clear()
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="io.indieos.Overlay",
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.menu = None
+
+    def do_command_line(self, command_line):
+        if self.menu is None:
+            provider = Gtk.CssProvider()
+            provider.load_from_data(CSS)
+            Gtk.StyleContext.add_provider_for_screen(
+                Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self.menu = Menu()
+            self.add_window(self.menu)
+            self.hold()
+            if evdev:
+                threading.Thread(target=watch_controllers, args=(self.menu,), daemon=True).start()
+        if "--toggle" in command_line.get_arguments():
+            self.menu.toggle()
+        return 0
+
+
+if __name__ == "__main__":
+    GLib.set_prgname("indieos-overlay")
+    sys.exit(App().run(sys.argv))

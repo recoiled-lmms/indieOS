@@ -1,0 +1,28 @@
+---
+componentName: indieos
+welcomeStyleCalamares: true
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 900px,620px
+windowPlacement: center
+strings:
+  productName: indieOS
+  shortProductName: indieOS
+  version: "1.0"
+  shortVersion: "1.0"
+  versionedName: indieOS 1.0
+  shortVersionedName: indieOS 1.0
+  bootloaderEntryName: indieOS
+  productUrl: https://itch.io
+  supportUrl: https://itch.io/app
+images:
+  productLogo: "logo.png"
+  productIcon: "logo.png"
+  productWelcome: "welcome.png"
+slideshow: "show.qml"
+slideshowAPI: 2
+style:
+  SidebarBackground: "#14121f"
+  SidebarText: "#f2f0fa"
+  SidebarTextCurrent: "#14121f"
+  SidebarBackgroundCurrent: "#ffb238"

@@ -1,0 +1,16 @@
+cinnamon-core
+gnome-terminal
+firefox-esr
+dconf-cli
+calamares
+calamares-settings-debian
+grub-common
+grub2-common
+grub-efi-amd64
+grub-efi-amd64-signed
+shim-signed
+grub-pc-bin
+efibootmgr
+os-prober
+dosfstools
+ntfs-3g

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs inside the freshly installed system (Calamares chroot).
+set -e
+user=$(awk -F: '$3>=1000 && $3<60000 {print $1; exit}' /etc/passwd)
+rm -f /etc/skel/Desktop/install-indieos.desktop /usr/share/applications/indieos-install.desktop
+rm -f /etc/lightdm/lightdm.conf.d/50-indieos.conf /etc/live/config.conf.d/indieos.conf
+printf '[Seat:*]\ngreeter-session=lightdm-gtk-greeter\nuser-session=indieos-gamemode\n' \
+  > /etc/lightdm/lightdm.conf.d/50-indieos.conf
+[ -n "$user" ] || exit 0
+rm -f "/home/$user/Desktop/install-indieos.desktop"
+# indieOS always autologins into Game Mode, like a console.
+printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\nautologin-session=indieos-gamemode\nuser-session=indieos-gamemode\n' "$user" \
+  > /etc/lightdm/lightdm.conf

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+lb build noauto "$@" 2>&1 | tee build.log
+# tee hides lb's exit status in POSIX sh, so test for the result instead
+ls ./*.iso >/dev/null 2>&1 || { echo "Build failed: no ISO produced, see build.log" >&2; exit 1; }
